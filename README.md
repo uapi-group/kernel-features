@@ -69,6 +69,22 @@ similar functions have `AT_EMPTY_PATH`.
 **Use-Case:** When dealing with `O_PATH` file descriptors, allow
 re-opening an operable version without the need of `procfs`.
 
+### KF.74: Support `FS_IOC_GETFSUUID` on `btrfs`
+
+The generic `FS_IOC_GETFSUUID` ioctl allows unprivileged userspace to
+query the UUID of the file system a file is located on, in a uniform
+way across file systems. It is served by the VFS from the superblock,
+and hence only works on file systems that set it via
+`super_set_uuid()`. `btrfs` currently does not, and thus the ioctl
+fails with `ENOTTY` there.
+
+**Patch:** https://lore.kernel.org/linux-btrfs/20261124154604.77736-1-alex@amutable.com/
+
+**Use-Case:** Allow userspace to determine the UUID of the file system
+backing some file, without having to resort to probing the backing block
+device (which requires privileges, and doesn't work for multi-device file
+systems such as `btrfs`), or using file system specific ioctls.
+
 ---
 
 ## TODO
