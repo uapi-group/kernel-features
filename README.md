@@ -855,6 +855,40 @@ Similarly, `dmesg -T` attempts to convert kernel log timestamps into
 wallclock time, which produces misleading results when the clocks
 drift apart.
 
+### Per-socket datagram queue length for `AF_UNIX`/`SOCK_DGRAM` sockets
+
+The maximum number of datagrams that may be queued on an `AF_UNIX`
+datagram socket (`sk_max_ack_backlog`) is currently copied from the
+`net.unix.max_dgram_qlen` sysctl when the socket is created, and
+cannot be changed afterwards. `listen()` is refused on datagram
+sockets, hence there's no way to adjust the value for an individual
+socket. This means the only way to influence it is to change the
+sysctl globally, and to do so *before* the socket is created, which
+is racy and affects every other socket created at the same time,
+too.
+
+Idea how to improve things: add a new socket option (e.g.
+`SO_MAX_DGRAM_QLEN` or so) that allows changing the queue length
+of an `AF_UNIX` datagram socket after creation, similar to how
+`SO_RCVBUF`/`SO_RCVBUFFORCE` allow adjusting the receive buffer
+size. Raising the value above the sysctl limit should probably
+require `CAP_NET_ADMIN`, in the same way as `SO_RCVBUFFORCE` does.
+
+**Use-Case:** `systemd-journald`'s `/dev/log` and native protocol
+sockets are created very early at boot by PID 1, before `sysctl.d/`
+settings are applied, and are kept open across journald restarts.
+Their queue length is hence effectively fixed to whatever PID 1 bumps
+the sysctl to early at boot (currently 512), and is shared by every
+process logging via `syslog()`. On large machines with many
+concurrently logging threads this queue is easily exhausted long
+before the (much larger) receive buffer is full, which makes
+blocking senders stall and non-blocking senders drop messages. With
+a per-socket option systemd could expose a new
+`DatagramQueueLength=` setting in `.socket` units, and bump the
+queue length of journald's input sockets substantially, without
+having to globally modify the sysctl. See:
+https://github.com/systemd/systemd/issues/45144
+
 ---
 
 ## Finished Items
