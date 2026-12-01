@@ -889,6 +889,32 @@ queue length of journald's input sockets substantially, without
 having to globally modify the sysctl. See:
 https://github.com/systemd/systemd/issues/45144
 
+### Guarantee `CLOCK_BOOTTIME` >= `CLOCK_MONOTONIC`
+
+`CLOCK_BOOTTIME` is `CLOCK_MONOTONIC` plus the time the system spent
+suspended, hence on the host `CLOCK_BOOTTIME` >= `CLOCK_MONOTONIC`
+effectively always holds. However, this is not actually guaranteed
+universally: in a time namespace (`CLONE_NEWTIME`) the offsets for
+both clocks are configured independently via
+`/proc/<pid>/timens_offsets`, and nothing stops a monotonic offset
+that is larger than the boottime offset from being configured. This
+means inside such a namespace `CLOCK_BOOTTIME` might be behind
+`CLOCK_MONOTONIC`.
+
+Idea how to improve things: make the kernel refuse time namespace
+offset configurations that would result in `CLOCK_BOOTTIME` being
+smaller than `CLOCK_MONOTONIC`, and then document the invariant as
+guaranteed API. (Since the offsets can be written individually the
+check probably needs to happen on the combined configuration, i.e.
+when the offsets are written as well as when the first process
+enters the namespace.)
+
+**Use-Case:** Userspace code that deals with both clocks (for example
+systemd, which records both for many timestamps, and converts between
+them) would like to rely on this invariant, and not have to handle the
+case where it is violated, which would otherwise result in negative
+"time spent suspended" values and similar nonsense.
+
 ---
 
 ## Finished Items
