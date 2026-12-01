@@ -16,49 +16,6 @@ associated problem space.
 
 ## In-Progress
 
-### Create empty mount namespaces via `unshare(UNSHARE_EMPTY_MNTNS)` and `clone3(CLONE_EMPTY_MNTNS)`
-
-Now that we have support for `nullfs` it is trivial to allow the
-creation of completely empty mount namespaces, i.e., mount namespaces
-that only have the `nullfs` mount located at it's root.
-
-**Usecase:** This allows to isolate tasks in completely empty mount
-namespaces. It also allows the caller to avoid copying its current mount
-table which is useless in the majority of container workload cases.
-
-### Ability to put user xattrs on `S_IFSOCK` socket entrypoint inodes in the file system
-
-Currently, the kernel only allows extended attributes in the
-`user.*` namespace to be attached to directory and regular file
-inodes. It would be tremendously useful to allow them to be
-associated with socket inodes, too.
-
-**Usecase:** There are two syslog RFCs in use today: RFC3164 and
-RFC5424. `glibc`'s `syslog()` API generates events close to the
-former, but there are programs which would like to generate the
-latter instead (as it supports structured logging). The two formats
-are not backwards compatible: a client sending RFC5424 messages to a
-server only understanding RFC3164 will cause an ugly mess. On Linux
-there's only a single `/dev/log` AF_UNIX/SOCK_DGRAM socket backing
-`syslog()`, which is used in a one-way, fire-and-forget style. This
-means that feature negotation is not really possible within the
-protocol. Various tools bind mount the socket inode into `chroot()`
-and container environments, hence it would be fantastic to associate
-supported feature information directly with the inode (and thus
-outside of the protocol) to make it easy for clients to determine
-which features are spoken on a socket, in a way that survives bind
-mounts. Implementation idea would be that syslog daemons
-implementing RFC5425 could simply set an xattr `user.rfc5424` to `1`
-(or something like that) on the socket inode, and clearly inform
-clients in a natural and simple way that they'd be happy to parse
-the newer format. Also see:
-https://github.com/systemd/systemd/issues/19251 – This idea could
-also be extended to other sockets and other protocols: by setting
-some extended attribute on a socket inodes, services could advertise
-which protocols they support on them. For example D-Bus sockets
-could carry `user.dbus` set to `1`, and Varlink sockets
-`user.varlink` set to `1` and so on.
-
 ### Support detached mounts with `pivot_root()`
 
 The new rootfs must currently refer to an attached mount. This restriction
@@ -72,122 +29,6 @@ then `pivot_root()` into it.
 Since `pivot_root()` only takes path arguments the new rootfs would need to
 be passed via `/proc/<pid>/fd/<nr>`. In the long run we should add a new
 `pivot_root()` syscall operating on file descriptors instead of paths.
-
-### Create mount namespace with custom rootfs via `open_tree()` and `fsmount()`
-
-Add `OPEN_TREE_NAMESPACE` flag to `open_tree()` and `FSMOUNT_NAMESPACE` flag
-to `fsmount()` that create a new mount namespace with the specified mount tree
-as the rootfs mounted on top of a copy of the real rootfs. These return a
-namespace file descriptor instead of a mount file descriptor.
-
-This allows `OPEN_TREE_NAMESPACE` to function as a combined
-`unshare(CLONE_NEWNS)` and `pivot_root()`.
-
-When creating containers the setup usually involves using `CLONE_NEWNS` via
-`clone3()` or `unshare()`. This copies the caller's complete mount namespace.
-The runtime will also assemble a new rootfs and then use `pivot_root()` to
-switch the old mount tree with the new rootfs. Afterward it will recursively
-unmount the old mount tree thereby getting rid of all mounts.
-
-Copying all of these mounts only to get rid of them later is wasteful. With a
-large mount table and a system where thousands of containers are spawned in
-parallel this quickly becomes a bottleneck increasing contention on the
-semaphore.
-
-**Use-Case:** Container runtimes can create an extremely minimal rootfs
-directly:
-
-```c
-fd_mntns = open_tree(-EBADF, "/var/lib/containers/wootwoot", OPEN_TREE_NAMESPACE);
-```
-
-This creates a mount namespace where "wootwoot" has become the rootfs. The
-caller can `setns()` into this new mount namespace and assemble additional
-mounts without copying and destroying the entire parent mount table.
-
-### Add immutable rootfs (`nullfs`)
-
-Currently `pivot_root()` doesn't work on the real rootfs because it
-cannot be unmounted. Userspace has to do a recursive removal of the
-initramfs contents manually before continuing the boot.
-
-Add an immutable rootfs called `nullfs` that serves as the parent mount
-for anything that is actually useful such as the tmpfs or ramfs for
-initramfs unpacking or the rootfs itself. The kernel mounts a
-tmpfs/ramfs on top of it, unpacks the initramfs and fires up userspace
-which mounts the rootfs and can then simply do:
-
-```c
-chdir(rootfs);
-pivot_root(".", ".");
-umount2(".", MNT_DETACH);
-```
-
-This also means that the rootfs mount in unprivileged namespaces doesn't
-need to become `MNT_LOCKED` anymore as it's guaranteed that the
-immutable rootfs remains permanently empty so there cannot be anything
-revealed by unmounting the covering mount.
-
-**Use-Case:** Simplifies the boot process by enabling `pivot_root()` to
-work directly on the real rootfs. Removes the need for traditional
-`switch_root` workarounds. In the future this also allows us to create
-completely empty mount namespaces without risking to leak anything.
-
-### Allow `MOVE_MOUNT_BENEATH` on the rootfs
-
-Allow `MOVE_MOUNT_BENEATH` to target the caller's rootfs, enabling
-root-switching without `pivot_root(2)`. The traditional approach to
-switching the rootfs involves `pivot_root(2)` or a `chroot_fs_refs()`-based
-mechanism that atomically updates `fs->root` for all tasks sharing the
-same `fs_struct`. This has consequences for `fork()`, `unshare(CLONE_FS)`,
-and `setns()`.
-
-Instead, decompose root-switching into individually atomic, locally-scoped
-steps:
-
-```c
-fd_tree = open_tree(-EBADF, "/newroot",
-                    OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC);
-fchdir(fd_tree);
-move_mount(fd_tree, "", AT_FDCWD, "/",
-           MOVE_MOUNT_BENEATH | MOVE_MOUNT_F_EMPTY_PATH);
-chroot(".");
-umount2(".", MNT_DETACH);
-```
-
-Since each step only modifies the caller's own state, the
-`fork()`/`unshare()`/`setns()` races are eliminated by design.
-
-To make this work, `MNT_LOCKED` is transferred from the top mount to the
-mount beneath. The new mount takes over the job of protecting the parent
-mount from being revealed. This also makes it possible to safely modify
-an inherited mount table after `unshare(CLONE_NEWUSER | CLONE_NEWNS)`:
-
-```sh
-mount --beneath -t tmpfs tmpfs /proc
-umount -l /proc
-```
-
-**Use-Case:** Containers created with `unshare(CLONE_NEWUSER | CLONE_NEWNS)`
-can reshuffle an inherited mount table safely. `MOVE_MOUNT_BENEATH` on the
-rootfs makes it possible to switch out the rootfs without the costly
-`pivot_root(2)` and without cross-namespace vulnerabilities.
-
-### Query mount information via file descriptor with `statmount()`
-
-Extend `struct mnt_id_req` to accept a file descriptor and introduce
-`STATMOUNT_BY_FD` flag. When a valid fd is provided and `STATMOUNT_BY_FD`
-is set, `statmount()` returns mount info about the mount the fd is on.
-
-This works even for "unmounted" mounts (mounts that have been unmounted using
-`umount2(mnt, MNT_DETACH)`), if you have access to a file descriptor on that
-mount. These unmounted mounts will have no mountpoint and no valid mount
-namespace, so `STATMOUNT_MNT_POINT` and `STATMOUNT_MNT_NS_ID` are unset in
-`statmount.mask` for such mounts.
-
-**Use-Case:** Query mount information directly from a file descriptor without
-needing the mount ID, which is particularly useful for detached or unmounted
-mounts.
 
 ### `AT_EMPTY_PATH` support `for unlinkat()`
 
@@ -640,18 +481,6 @@ Overall this has the effect that we're able to open devices early
 giving the user early errors when they set mount options rather than
 very late when the superblock is created.
 
-### Specification of a keyring for dm-verity volume verification
-
-When activating a dm-verity volume allow specifying keyring to
-validate root hash signature against.
-
-**Usecase:** In systemd, we'd like to authenticate Portable Service
-images, system extension images, configuration images, container
-images with different keys, as they typically originate from
-different sources and it should not be possible to generate a
-system extension with a key pair that is supposed to be good for
-container images only.
-
 ### Path-based ACL management in an LSM hook
 
 The LSM module API should have the ability to do path-based (not
@@ -691,6 +520,26 @@ complex storage such as dm-crypt, dm-verity or btrfs, once
 does not work anymore. It would be great if there was an API to
 simply query `overlayfs` for the superblock information
 (i.e. `.st_dev`) of the backing layers.
+
+### Literal UUID specification for `overlayfs` via `uuid=`
+
+`overlayfs`' `uuid=` mount option currently only accepts `off`,
+`null`, `auto` and `on`. With `on` a UUID is generated and persisted
+in an xattr on the upper layer, i.e. the only way to get a stable
+UUID requires modifying one of the layers, and the UUID cannot be
+chosen by the caller.
+
+Idea how to improve things: allow `uuid=` to optionally take a literal
+UUID (e.g. `uuid=0b9c5bfa-3f0e-4c8a-9a1f-1c4a8a7e2d55`), which is then
+used as the superblock UUID as-is, without needing to store anything
+in any of the layers.
+
+**Usecase:** Image-based systems and container managers that assemble
+`overlayfs` mounts from read-only layers (or with a volatile/`tmpfs`
+upper layer) would like to assign a stable, deterministic UUID to the
+resulting file system (for example derived from the image ID), so
+that it can be identified reliably across reboots, without having to
+make any of the layers writable for that.
 
 ### Automatic growing of `btrfs` filesystems
 
@@ -854,6 +703,66 @@ be able to translate kernel log timestamps into these clocks.
 Similarly, `dmesg -T` attempts to convert kernel log timestamps into
 wallclock time, which produces misleading results when the clocks
 drift apart.
+
+### Per-socket datagram queue length for `AF_UNIX`/`SOCK_DGRAM` sockets
+
+The maximum number of datagrams that may be queued on an `AF_UNIX`
+datagram socket (`sk_max_ack_backlog`) is currently copied from the
+`net.unix.max_dgram_qlen` sysctl when the socket is created, and
+cannot be changed afterwards. `listen()` is refused on datagram
+sockets, hence there's no way to adjust the value for an individual
+socket. This means the only way to influence it is to change the
+sysctl globally, and to do so *before* the socket is created, which
+is racy and affects every other socket created at the same time,
+too.
+
+Idea how to improve things: add a new socket option (e.g.
+`SO_MAX_DGRAM_QLEN` or so) that allows changing the queue length
+of an `AF_UNIX` datagram socket after creation, similar to how
+`SO_RCVBUF`/`SO_RCVBUFFORCE` allow adjusting the receive buffer
+size. Raising the value above the sysctl limit should probably
+require `CAP_NET_ADMIN`, in the same way as `SO_RCVBUFFORCE` does.
+
+**Use-Case:** `systemd-journald`'s `/dev/log` and native protocol
+sockets are created very early at boot by PID 1, before `sysctl.d/`
+settings are applied, and are kept open across journald restarts.
+Their queue length is hence effectively fixed to whatever PID 1 bumps
+the sysctl to early at boot (currently 512), and is shared by every
+process logging via `syslog()`. On large machines with many
+concurrently logging threads this queue is easily exhausted long
+before the (much larger) receive buffer is full, which makes
+blocking senders stall and non-blocking senders drop messages. With
+a per-socket option systemd could expose a new
+`DatagramQueueLength=` setting in `.socket` units, and bump the
+queue length of journald's input sockets substantially, without
+having to globally modify the sysctl. See:
+https://github.com/systemd/systemd/issues/45144
+
+### Guarantee `CLOCK_BOOTTIME` >= `CLOCK_MONOTONIC`
+
+`CLOCK_BOOTTIME` is `CLOCK_MONOTONIC` plus the time the system spent
+suspended, hence on the host `CLOCK_BOOTTIME` >= `CLOCK_MONOTONIC`
+effectively always holds. However, this is not actually guaranteed
+universally: in a time namespace (`CLONE_NEWTIME`) the offsets for
+both clocks are configured independently via
+`/proc/<pid>/timens_offsets`, and nothing stops a monotonic offset
+that is larger than the boottime offset from being configured. This
+means inside such a namespace `CLOCK_BOOTTIME` might be behind
+`CLOCK_MONOTONIC`.
+
+Idea how to improve things: make the kernel refuse time namespace
+offset configurations that would result in `CLOCK_BOOTTIME` being
+smaller than `CLOCK_MONOTONIC`, and then document the invariant as
+guaranteed API. (Since the offsets can be written individually the
+check probably needs to happen on the combined configuration, i.e.
+when the offsets are written as well as when the first process
+enters the namespace.)
+
+**Use-Case:** Userspace code that deals with both clocks (for example
+systemd, which records both for many timestamps, and converts between
+them) would like to rely on this invariant, and not have to handle the
+case where it is violated, which would otherwise result in negative
+"time spent suspended" values and similar nonsense.
 
 ---
 
@@ -1251,3 +1160,188 @@ default, which is not expected from regular files backed by "fast"
 disk I/O. Consider implementation of a naive web browser which is
 pointed to `file://dev/zero`, not expecting an endless amount of
 data to read.
+
+### Ability to put user xattrs on `S_IFSOCK` socket entrypoint inodes in the file system
+
+[x] Currently, the kernel only allows extended attributes in the
+`user.*` namespace to be attached to directory and regular file
+inodes. It would be tremendously useful to allow them to be
+associated with socket inodes, too.
+
+**🙇 [`dc0876b9846d ("xattr: support extended attributes on sockets")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=dc0876b9846d3d48bb8528332106d1b051578a02) 🙇**
+
+**Usecase:** There are two syslog RFCs in use today: RFC3164 and
+RFC5424. `glibc`'s `syslog()` API generates events close to the
+former, but there are programs which would like to generate the
+latter instead (as it supports structured logging). The two formats
+are not backwards compatible: a client sending RFC5424 messages to a
+server only understanding RFC3164 will cause an ugly mess. On Linux
+there's only a single `/dev/log` AF_UNIX/SOCK_DGRAM socket backing
+`syslog()`, which is used in a one-way, fire-and-forget style. This
+means that feature negotation is not really possible within the
+protocol. Various tools bind mount the socket inode into `chroot()`
+and container environments, hence it would be fantastic to associate
+supported feature information directly with the inode (and thus
+outside of the protocol) to make it easy for clients to determine
+which features are spoken on a socket, in a way that survives bind
+mounts. Implementation idea would be that syslog daemons
+implementing RFC5425 could simply set an xattr `user.rfc5424` to `1`
+(or something like that) on the socket inode, and clearly inform
+clients in a natural and simple way that they'd be happy to parse
+the newer format. Also see:
+https://github.com/systemd/systemd/issues/19251 – This idea could
+also be extended to other sockets and other protocols: by setting
+some extended attribute on a socket inodes, services could advertise
+which protocols they support on them. For example D-Bus sockets
+could carry `user.dbus` set to `1`, and Varlink sockets
+`user.varlink` set to `1` and so on.
+
+### Create empty mount namespaces via `unshare(UNSHARE_EMPTY_MNTNS)` and `clone3(CLONE_EMPTY_MNTNS)`
+
+[x] Now that we have support for `nullfs` it is trivial to allow the
+creation of completely empty mount namespaces, i.e., mount namespaces
+that only have the `nullfs` mount located at it's root.
+
+**🙇 [`9d4e752a24f7 ("namespace: allow creating empty mount namespaces")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=9d4e752a24f740b31ca827bfab07010e4e7f34b0) 🙇**
+
+**Usecase:** This allows to isolate tasks in completely empty mount
+namespaces. It also allows the caller to avoid copying its current mount
+table which is useless in the majority of container workload cases.
+
+### Create mount namespace with custom rootfs via `open_tree()` and `fsmount()`
+
+[x] Add `OPEN_TREE_NAMESPACE` flag to `open_tree()` and `FSMOUNT_NAMESPACE` flag
+to `fsmount()` that create a new mount namespace with the specified mount tree
+as the rootfs mounted on top of a copy of the real rootfs. These return a
+namespace file descriptor instead of a mount file descriptor.
+
+This allows `OPEN_TREE_NAMESPACE` to function as a combined
+`unshare(CLONE_NEWNS)` and `pivot_root()`.
+
+When creating containers the setup usually involves using `CLONE_NEWNS` via
+`clone3()` or `unshare()`. This copies the caller's complete mount namespace.
+The runtime will also assemble a new rootfs and then use `pivot_root()` to
+switch the old mount tree with the new rootfs. Afterward it will recursively
+unmount the old mount tree thereby getting rid of all mounts.
+
+Copying all of these mounts only to get rid of them later is wasteful. With a
+large mount table and a system where thousands of containers are spawned in
+parallel this quickly becomes a bottleneck increasing contention on the
+semaphore.
+
+**🙇 [`9b8a0ba68246 ("mount: add OPEN_TREE_NAMESPACE")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=9b8a0ba68246a61d903ce62c35c303b1501df28b), [`5e8969bd1927 ("mount: add FSMOUNT_NAMESPACE")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=5e8969bd192712419aae511dd5ba26855c2c78db) 🙇**
+
+**Use-Case:** Container runtimes can create an extremely minimal rootfs
+directly:
+
+```c
+fd_mntns = open_tree(-EBADF, "/var/lib/containers/wootwoot", OPEN_TREE_NAMESPACE);
+```
+
+This creates a mount namespace where "wootwoot" has become the rootfs. The
+caller can `setns()` into this new mount namespace and assemble additional
+mounts without copying and destroying the entire parent mount table.
+
+### Add immutable rootfs (`nullfs`)
+
+[x] Currently `pivot_root()` doesn't work on the real rootfs because it
+cannot be unmounted. Userspace has to do a recursive removal of the
+initramfs contents manually before continuing the boot.
+
+Add an immutable rootfs called `nullfs` that serves as the parent mount
+for anything that is actually useful such as the tmpfs or ramfs for
+initramfs unpacking or the rootfs itself. The kernel mounts a
+tmpfs/ramfs on top of it, unpacks the initramfs and fires up userspace
+which mounts the rootfs and can then simply do:
+
+```c
+chdir(rootfs);
+pivot_root(".", ".");
+umount2(".", MNT_DETACH);
+```
+
+This also means that the rootfs mount in unprivileged namespaces doesn't
+need to become `MNT_LOCKED` anymore as it's guaranteed that the
+immutable rootfs remains permanently empty so there cannot be anything
+revealed by unmounting the covering mount.
+
+**🙇 [`576ee5dfd459 ("fs: add immutable rootfs")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=576ee5dfd459abe8e29bee8b204cd259e60b4e18) 🙇**
+
+**Use-Case:** Simplifies the boot process by enabling `pivot_root()` to
+work directly on the real rootfs. Removes the need for traditional
+`switch_root` workarounds. In the future this also allows us to create
+completely empty mount namespaces without risking to leak anything.
+
+### Allow `MOVE_MOUNT_BENEATH` on the rootfs
+
+[x] Allow `MOVE_MOUNT_BENEATH` to target the caller's rootfs, enabling
+root-switching without `pivot_root(2)`. The traditional approach to
+switching the rootfs involves `pivot_root(2)` or a `chroot_fs_refs()`-based
+mechanism that atomically updates `fs->root` for all tasks sharing the
+same `fs_struct`. This has consequences for `fork()`, `unshare(CLONE_FS)`,
+and `setns()`.
+
+Instead, decompose root-switching into individually atomic, locally-scoped
+steps:
+
+```c
+fd_tree = open_tree(-EBADF, "/newroot",
+                    OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC);
+fchdir(fd_tree);
+move_mount(fd_tree, "", AT_FDCWD, "/",
+           MOVE_MOUNT_BENEATH | MOVE_MOUNT_F_EMPTY_PATH);
+chroot(".");
+umount2(".", MNT_DETACH);
+```
+
+Since each step only modifies the caller's own state, the
+`fork()`/`unshare()`/`setns()` races are eliminated by design.
+
+To make this work, `MNT_LOCKED` is transferred from the top mount to the
+mount beneath. The new mount takes over the job of protecting the parent
+mount from being revealed. This also makes it possible to safely modify
+an inherited mount table after `unshare(CLONE_NEWUSER | CLONE_NEWNS)`:
+
+```sh
+mount --beneath -t tmpfs tmpfs /proc
+umount -l /proc
+```
+
+**🙇 [`ccfac16e0be5 ("move_mount: allow MOVE_MOUNT_BENEATH on the rootfs")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=ccfac16e0be52b674ac04fb5ba88c643f76ae0e1) 🙇**
+
+**Use-Case:** Containers created with `unshare(CLONE_NEWUSER | CLONE_NEWNS)`
+can reshuffle an inherited mount table safely. `MOVE_MOUNT_BENEATH` on the
+rootfs makes it possible to switch out the rootfs without the costly
+`pivot_root(2)` and without cross-namespace vulnerabilities.
+
+### Query mount information via file descriptor with `statmount()`
+
+[x] Extend `struct mnt_id_req` to accept a file descriptor and introduce
+`STATMOUNT_BY_FD` flag. When a valid fd is provided and `STATMOUNT_BY_FD`
+is set, `statmount()` returns mount info about the mount the fd is on.
+
+This works even for "unmounted" mounts (mounts that have been unmounted using
+`umount2(mnt, MNT_DETACH)`), if you have access to a file descriptor on that
+mount. These unmounted mounts will have no mountpoint and no valid mount
+namespace, so `STATMOUNT_MNT_POINT` and `STATMOUNT_MNT_NS_ID` are unset in
+`statmount.mask` for such mounts.
+
+**🙇 [`0e5032237ee5 ("statmount: accept fd as a parameter")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=0e5032237ee5530147fbdf33134297e1490d5ec3) 🙇**
+
+**Use-Case:** Query mount information directly from a file descriptor without
+needing the mount ID, which is particularly useful for detached or unmounted
+mounts.
+
+### Specification of a keyring for dm-verity volume verification
+
+[x] When activating a dm-verity volume allow specifying keyring to
+validate root hash signature against.
+
+**🙇 [`033724b1c627 ("dm-verity: add dm-verity keyring")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=033724b1c627885aed049f775e4b10583d895af6), [`1041fca2ee8a ("keys: add KEY_SPEC_DM_VERITY_KEYRING")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=1041fca2ee8a9236255c5819d685ec34e89b4928) 🙇**
+
+**Usecase:** In systemd, we'd like to authenticate Portable Service
+images, system extension images, configuration images, container
+images with different keys, as they typically originate from
+different sources and it should not be possible to generate a
+system extension with a key pair that is supposed to be good for
+container images only.
