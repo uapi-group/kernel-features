@@ -16,16 +16,6 @@ associated problem space.
 
 ## In-Progress
 
-### Create empty mount namespaces via `unshare(UNSHARE_EMPTY_MNTNS)` and `clone3(CLONE_EMPTY_MNTNS)`
-
-Now that we have support for `nullfs` it is trivial to allow the
-creation of completely empty mount namespaces, i.e., mount namespaces
-that only have the `nullfs` mount located at it's root.
-
-**Usecase:** This allows to isolate tasks in completely empty mount
-namespaces. It also allows the caller to avoid copying its current mount
-table which is useless in the majority of container workload cases.
-
 ### Support detached mounts with `pivot_root()`
 
 The new rootfs must currently refer to an attached mount. This restriction
@@ -1333,3 +1323,15 @@ some extended attribute on a socket inodes, services could advertise
 which protocols they support on them. For example D-Bus sockets
 could carry `user.dbus` set to `1`, and Varlink sockets
 `user.varlink` set to `1` and so on.
+
+### Create empty mount namespaces via `unshare(UNSHARE_EMPTY_MNTNS)` and `clone3(CLONE_EMPTY_MNTNS)`
+
+[x] Now that we have support for `nullfs` it is trivial to allow the
+creation of completely empty mount namespaces, i.e., mount namespaces
+that only have the `nullfs` mount located at it's root.
+
+**🙇 [`9d4e752a24f7 ("namespace: allow creating empty mount namespaces")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=9d4e752a24f740b31ca827bfab07010e4e7f34b0) 🙇**
+
+**Usecase:** This allows to isolate tasks in completely empty mount
+namespaces. It also allows the caller to avoid copying its current mount
+table which is useless in the majority of container workload cases.
