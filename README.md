@@ -481,18 +481,6 @@ Overall this has the effect that we're able to open devices early
 giving the user early errors when they set mount options rather than
 very late when the superblock is created.
 
-### Specification of a keyring for dm-verity volume verification
-
-When activating a dm-verity volume allow specifying keyring to
-validate root hash signature against.
-
-**Usecase:** In systemd, we'd like to authenticate Portable Service
-images, system extension images, configuration images, container
-images with different keys, as they typically originate from
-different sources and it should not be possible to generate a
-system extension with a key pair that is supposed to be good for
-container images only.
-
 ### Path-based ACL management in an LSM hook
 
 The LSM module API should have the ability to do path-based (not
@@ -1343,3 +1331,17 @@ namespace, so `STATMOUNT_MNT_POINT` and `STATMOUNT_MNT_NS_ID` are unset in
 **Use-Case:** Query mount information directly from a file descriptor without
 needing the mount ID, which is particularly useful for detached or unmounted
 mounts.
+
+### Specification of a keyring for dm-verity volume verification
+
+[x] When activating a dm-verity volume allow specifying keyring to
+validate root hash signature against.
+
+**🙇 [`033724b1c627 ("dm-verity: add dm-verity keyring")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=033724b1c627885aed049f775e4b10583d895af6), [`1041fca2ee8a ("keys: add KEY_SPEC_DM_VERITY_KEYRING")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=1041fca2ee8a9236255c5819d685ec34e89b4928) 🙇**
+
+**Usecase:** In systemd, we'd like to authenticate Portable Service
+images, system extension images, configuration images, container
+images with different keys, as they typically originate from
+different sources and it should not be possible to generate a
+system extension with a key pair that is supposed to be good for
+container images only.
