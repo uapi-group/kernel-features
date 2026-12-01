@@ -30,38 +30,6 @@ Since `pivot_root()` only takes path arguments the new rootfs would need to
 be passed via `/proc/<pid>/fd/<nr>`. In the long run we should add a new
 `pivot_root()` syscall operating on file descriptors instead of paths.
 
-### Create mount namespace with custom rootfs via `open_tree()` and `fsmount()`
-
-Add `OPEN_TREE_NAMESPACE` flag to `open_tree()` and `FSMOUNT_NAMESPACE` flag
-to `fsmount()` that create a new mount namespace with the specified mount tree
-as the rootfs mounted on top of a copy of the real rootfs. These return a
-namespace file descriptor instead of a mount file descriptor.
-
-This allows `OPEN_TREE_NAMESPACE` to function as a combined
-`unshare(CLONE_NEWNS)` and `pivot_root()`.
-
-When creating containers the setup usually involves using `CLONE_NEWNS` via
-`clone3()` or `unshare()`. This copies the caller's complete mount namespace.
-The runtime will also assemble a new rootfs and then use `pivot_root()` to
-switch the old mount tree with the new rootfs. Afterward it will recursively
-unmount the old mount tree thereby getting rid of all mounts.
-
-Copying all of these mounts only to get rid of them later is wasteful. With a
-large mount table and a system where thousands of containers are spawned in
-parallel this quickly becomes a bottleneck increasing contention on the
-semaphore.
-
-**Use-Case:** Container runtimes can create an extremely minimal rootfs
-directly:
-
-```c
-fd_mntns = open_tree(-EBADF, "/var/lib/containers/wootwoot", OPEN_TREE_NAMESPACE);
-```
-
-This creates a mount namespace where "wootwoot" has become the rootfs. The
-caller can `setns()` into this new mount namespace and assemble additional
-mounts without copying and destroying the entire parent mount table.
-
 ### Add immutable rootfs (`nullfs`)
 
 Currently `pivot_root()` doesn't work on the real rootfs because it
@@ -1335,3 +1303,37 @@ that only have the `nullfs` mount located at it's root.
 **Usecase:** This allows to isolate tasks in completely empty mount
 namespaces. It also allows the caller to avoid copying its current mount
 table which is useless in the majority of container workload cases.
+
+### Create mount namespace with custom rootfs via `open_tree()` and `fsmount()`
+
+[x] Add `OPEN_TREE_NAMESPACE` flag to `open_tree()` and `FSMOUNT_NAMESPACE` flag
+to `fsmount()` that create a new mount namespace with the specified mount tree
+as the rootfs mounted on top of a copy of the real rootfs. These return a
+namespace file descriptor instead of a mount file descriptor.
+
+This allows `OPEN_TREE_NAMESPACE` to function as a combined
+`unshare(CLONE_NEWNS)` and `pivot_root()`.
+
+When creating containers the setup usually involves using `CLONE_NEWNS` via
+`clone3()` or `unshare()`. This copies the caller's complete mount namespace.
+The runtime will also assemble a new rootfs and then use `pivot_root()` to
+switch the old mount tree with the new rootfs. Afterward it will recursively
+unmount the old mount tree thereby getting rid of all mounts.
+
+Copying all of these mounts only to get rid of them later is wasteful. With a
+large mount table and a system where thousands of containers are spawned in
+parallel this quickly becomes a bottleneck increasing contention on the
+semaphore.
+
+**🙇 [`9b8a0ba68246 ("mount: add OPEN_TREE_NAMESPACE")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=9b8a0ba68246a61d903ce62c35c303b1501df28b), [`5e8969bd1927 ("mount: add FSMOUNT_NAMESPACE")`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=5e8969bd192712419aae511dd5ba26855c2c78db) 🙇**
+
+**Use-Case:** Container runtimes can create an extremely minimal rootfs
+directly:
+
+```c
+fd_mntns = open_tree(-EBADF, "/var/lib/containers/wootwoot", OPEN_TREE_NAMESPACE);
+```
+
+This creates a mount namespace where "wootwoot" has become the rootfs. The
+caller can `setns()` into this new mount namespace and assemble additional
+mounts without copying and destroying the entire parent mount table.
