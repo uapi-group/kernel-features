@@ -14,9 +14,13 @@ associated problem space.
   Please add your github handle or mail address to the issue so we can
   ping you.
 
+* Each item has a stable identifier (`KF.1`, `KF.2`, …), assigned in the
+  order the items were added to this list. New items get the next free
+  number. Numbers are never reused or reassigned.
+
 ## In-Progress
 
-### Support detached mounts with `pivot_root()`
+### KF.38: Support detached mounts with `pivot_root()`
 
 The new rootfs must currently refer to an attached mount. This restriction
 seems unnecessary. We should allow the new rootfs to refer to a detached
@@ -30,13 +34,13 @@ Since `pivot_root()` only takes path arguments the new rootfs would need to
 be passed via `/proc/<pid>/fd/<nr>`. In the long run we should add a new
 `pivot_root()` syscall operating on file descriptors instead of paths.
 
-### `AT_EMPTY_PATH` support `for unlinkat()`
+### KF.41: `AT_EMPTY_PATH` support `for unlinkat()`
 
 **Use-Case:** When dealing with files/directories, allow passing
 around only a file descriptor without having to keep the path around
 to be able to unlink the file/directory.
 
-### Unlinking via two file descriptors
+### KF.8: Unlinking via two file descriptors
 
 `unlinkat2(dir_fd, name, inode_fd)`: taking one file descriptor
 for the directory to remove a file in, and another one referring
@@ -52,7 +56,7 @@ that should be cleaned up only if they still refer to the assumed
 owner's instance, but leave the file in place if another process
 already took over the filename.
 
-### `AT_EMPTY_PATH` support for `openat()` and `openat2()`
+### KF.64: `AT_EMPTY_PATH` support for `openat()` and `openat2()`
 
 To get an operable version of an `O_PATH` file descriptors, it is
 possible to use `openat(fd, ".", O_DIRECTORY)` for directories, but
@@ -65,11 +69,27 @@ similar functions have `AT_EMPTY_PATH`.
 **Use-Case:** When dealing with `O_PATH` file descriptors, allow
 re-opening an operable version without the need of `procfs`.
 
+### KF.74: Support `FS_IOC_GETFSUUID` on `btrfs`
+
+The generic `FS_IOC_GETFSUUID` ioctl allows unprivileged userspace to
+query the UUID of the file system a file is located on, in a uniform
+way across file systems. It is served by the VFS from the superblock,
+and hence only works on file systems that set it via
+`super_set_uuid()`. `btrfs` currently does not, and thus the ioctl
+fails with `ENOTTY` there.
+
+**Patch:** https://lore.kernel.org/linux-btrfs/20261124154604.77736-1-alex@amutable.com/
+
+**Use-Case:** Allow userspace to determine the UUID of the file system
+backing some file, without having to resort to probing the backing block
+device (which requires privileges, and doesn't work for multi-device file
+systems such as `btrfs`), or using file system specific ioctls.
+
 ---
 
-### TODO
+## TODO
 
-### xattrs for pidfd
+### KF.61: xattrs for pidfd
 
 Since pidfds have been moved to a separate pidfs filesystem it is easy
 to add support for xattrs on pidfds. That could be valuable to store
@@ -79,7 +99,7 @@ is only put once the task is reaped.
 
 **Use-Case:** Store meta information alongside pidfds.
 
-### `CLONE_PIDFD_AUTOKILL` semantics for PID 1
+### KF.68: `CLONE_PIDFD_AUTOKILL` semantics for PID 1
 
 Allow obtaining a `CLONE_PIDFD_AUTOKILL` pidfd for PID 1. Currently
 PID 1 cannot hand off an autokill pidfd for itself. Allowing this would
@@ -114,7 +134,7 @@ to PID 1 (global init). It will simply drop the signal. This will have
 to be changed. Any implementation would also have to ensure that the
 behavior post `SIGKILL` does not just involve freezing execution.
 
-### inotify() events for BSD file locks
+### KF.19: inotify() events for BSD file locks
 
 BSD file locks (i.e. `flock()`, as opposed to POSIX `F_SETLK` and
 friends are inode-focussed, hence would be great if one could get
@@ -134,7 +154,7 @@ BSD file lock is released, and vice versa. However, this is not
 fully correct: what udevd actually should be watching is the locks
 being released, not the devices being closed.
 
-### Auxiliary socket message describing the sender's cgroup
+### KF.3: Auxiliary socket message describing the sender's cgroup
 
 `SCM_CGROUPID` or a similar auxiliary socket message, that allows
 receivers to figure out which cgroup a sender is part of.
@@ -149,7 +169,7 @@ used to load `/proc/$PID/cgroup`. In particular for programs that
 log and immediately exit, the cgroup information frequently cannot
 be acquired anymore by `systemd-journald`.
 
-### Linking of `O_TMPFILE` files with replacement
+### KF.5: Linking of `O_TMPFILE` files with replacement
 
 Ability to link an `O_TMPFILE` file into a directory while *replacing* an
 existing file. (Currently there's only the ability to link it in, if the
@@ -165,7 +185,7 @@ it. Currently, the temporary file for this must be created with a
 random name, `O_TMPFILE` cannot be used, since for these files
 atomic-replace is not supported, currently.
 
-### Determining if a mount point belongs to the current user
+### KF.9: Determining if a mount point belongs to the current user
 
 Ability to determine if a mount point belongs to the current user
 namespace, in order to check if there's a chance a process can
@@ -185,7 +205,7 @@ determine whether a specific mount could even possibly be
 unmounted or whether it's not worth the effort to include the
 unmount in the system shutdown transaction.
 
-### Read-only propagation of mounts
+### KF.10: Read-only propagation of mounts
 
 A way to mark mounts that receive mount propagation events from
 elsewhere so that these propagated mounts are established
@@ -208,7 +228,7 @@ entirely read-only. To close this gap it would be great if such
 propagated mounts could implicitly gain `MS_RDONLY` as they are
 propagated.
 
-### Filtering on received file descriptors
+### KF.12: Filtering on received file descriptors
 
 An alternative to the previous item could be if some form of filtering
 could be enforced on the file descriptors suitable for enqueuing on
@@ -218,7 +238,7 @@ received" may be expressed. (BPF?).
 
 **Use-Case:** as above.
 
-### Excluding processes watched via `pidfd` from `waitid(P_ALL, …)`
+### KF.14: Excluding processes watched via `pidfd` from `waitid(P_ALL, …)`
 
 **Use-Case:** various programs use `waitid(P_ALL, …)` to collect exit
 information of exited child processes. In particular PID 1 and
@@ -234,7 +254,7 @@ to use `pidfd`s to remove PID recycling security issues, but
 currently cannot as it also needs to generically wait for such
 unexpected children.
 
-### Asynchronous `close()`
+### KF.16: Asynchronous `close()`
 
 An asynchronous or forced `close()`, that guarantees that
 userspace doesn't have to risk blocking for longer periods of time
@@ -256,7 +276,7 @@ blocking on IO in any form would be great to close this issue.
 from untrusted clients would benefit from this. e.g. D-Bus
 brokers.
 
-### `CLOCK_MONOTONIC` network timestamps
+### KF.17: `CLOCK_MONOTONIC` network timestamps
 
 Currently network timestamps are exclusively in `CLOCK_REALTIME`, even
 though for many (most?) a monotonic clock would be much preferable, as
@@ -272,7 +292,7 @@ strictly increasing timestamps. In particular during boot (where
 corrections) it would be good to have reliable, monotonic
 timestamps on all log records.
 
-### Immutable loopback block devices
+### KF.18: Immutable loopback block devices
 
 Truly immutable loopback block devices. Right now setting up a
 loopback block device in read-only mode, backed by a read-only
@@ -288,7 +308,7 @@ read-only mode does not alter the images in any way. In particular
 when working in computer forensics one must be able to rely that
 file systems that are analyzed remain unmodified by the analysis.
 
-### A timeout for the `flock()` syscall
+### KF.20: A timeout for the `flock()` syscall
 
 A timeout for the `flock()` syscall. Faking the time-out in userspace
 is nasty: most code does it with `alarm()` (or equivalent APIs), but
@@ -302,14 +322,14 @@ impossible in languages that do not allow `fork()` without `execve()`.
 block device probing via flock(). Often userspace wants to wait
 for that, but without risking to hang forever.
 
-### Extend `mount_setattr()` to allow changing mount properties ignoring any failures
+### KF.21: Extend `mount_setattr()` to allow changing mount properties ignoring any failures
 
 **Use-Case:** workloads that know that there are mounts in a mount tree
 whose attributes cannot be changed by the caller don't want
 `mount_settattr()` to fail on the first mount it failed to convert. Give
 them a flag to request changes ignoring failures.
 
-### Upgrade masks in `openat2()`
+### KF.22: Upgrade masks in `openat2()`
 
 Add upgrade masks to `openat2()`. Extend `struct open_how` to allow
 restrict re-opening of file descriptors.
@@ -317,7 +337,7 @@ restrict re-opening of file descriptors.
 **Use-Case:** block services or containers from re-opening/upgrading an
 `O_PATH` file descriptor through e.g. `/proc/<pid>/fd/<nr` as `O_WRONLY`.
 
-### Make quotas work with user namespaces
+### KF.24: Make quotas work with user namespaces
 
 The quota codepaths in the kernel currently broken and inconsistent
 and most interesting operations are guarded behind
@@ -328,7 +348,7 @@ mounts.
 
 **Use-Case:** using quotas correctly in containers.
 
-### Add `MOUNT_SETATTR_LOCKED` flag to `mount_setattr()`
+### KF.25: Add `MOUNT_SETATTR_LOCKED` flag to `mount_setattr()`
 
 Add a new `MOUNT_SETATTR_LOCKED` flag to `mount_setattr(..., ..., MOUNT_SETATTR_LOCKED, ..., ...)`.
 The `MOUNT_SETATTR_LOCKED` flag allow a `ns_capable(mntns->user_ns,
@@ -342,7 +362,7 @@ user namespace. But this doesn't just lock a single mount or mount subtree
 it locks all mounts in the mount namespace, i.e., the mount table cannot be
 altered.
 
-### Extend `setns()` to allow attaching to all new namespaces of a process
+### KF.28: Extend `setns()` to allow attaching to all new namespaces of a process
 
 Add an extension to `setns()` to allow attaching to all namespaces of
 a process `SETNS_PIDFD_ALL` different from the caller's namespaces.
@@ -353,14 +373,14 @@ same user namespace as the target process. This is very inconvenient.
 without having to figure out whether the caller is already in the same
 namespace or not.
 
-### Security hook for `mount_setattr()`
+### KF.29: Security hook for `mount_setattr()`
 
 (kAPI) Add security hook to `mount_setattr()`.
 
 **Use-Case:** Allow LSMs to make decisions about what mount properties to
 allow and what to deny.
 
-### Per-cgroup limit for coredump sizes
+### KF.31: Per-cgroup limit for coredump sizes
 
 A per-cgroup knob for coredump sizes. Currently coredump size
 control is strictly per process, and primarily under control of
@@ -372,7 +392,7 @@ usecases it would be good to be able to opt-in or opt-out
 dynamically from coredumps for specific services, at runtime
 without restarting them.
 
-### Race-free creation and opening of non-file inodes
+### KF.32: Race-free creation and opening of non-file inodes
 
 A way to race-freely create an (non-file) inode and immediately
 open it. For regular files we have open(O_CREAT) for creating a
@@ -397,14 +417,14 @@ directories, device nodes, fifos, and wants to ensure that they
 safely get the right attributes applied, even if other code might
 simultaneously have access to the same directory tree.
 
-### Extend `io_uring` with classic synchronous system calls
+### KF.35: Extend `io_uring` with classic synchronous system calls
 
 The `io_uring` subsystem is open to adding classic existing synchronous
 system calls (e.g. `setns()` or `mount()` or other) to `io_uring`.
 They also said they would support adding new functionality into
 `io_uring` that is not exposed through system calls yet.
 
-### Map different uids/gids to the same uids/gids?
+### KF.33: Map different uids/gids to the same uids/gids?
 
 Explore the idea of mapping different uids/gids to the same uids/gids, i.e.
 65534:1000:1 50000:1000:1. This will only work if the mount is read-only as
@@ -415,7 +435,7 @@ otherwise (65534? 50000? the first one that is mapped?).
 ownership similar to how overlayfs merges files. Bindfs
 (https://bindfs.org/docs/bindfs.1.html#sect3) allows this concept too.
 
-### blobfs
+### KF.34: blobfs
 
 [`blobfs`](https://fuchsia.dev/fuchsia-src/concepts/filesystems/blobfs)
 for Linux. i.e. a minimalistic file system, that can store
@@ -432,14 +452,14 @@ system image attacks. The OS and its payloads (apps, containers,
 …) could then be composed from these resources, through means like
 overlayfs, namespacing and more.
 
-### Namespaced loop and block devices
+### KF.36: Namespaced loop and block devices
 
 Namespace-able loop and block devices, usable inside user namespaces.
 
 **Use-Case:** Allow mounting images inside nspawn containers, and using
 RootImage= and friends in the systemd user manager.
 
-### Device cgroup guard to allow `mknod()` in non-initial userns
+### KF.39: Device cgroup guard to allow `mknod()` in non-initial userns
 
 If a container manager restricts its unprivileged (user namespaced)
 children by a device cgroup, it is not necessary to deny `mknod()`
@@ -458,7 +478,7 @@ An initial group internal RFC exists in
 (https://github.com/quitschbo/linux/tree/devcg_guard_rfc).
 See commit message for more implementation specific details.
 
-### Race-free mounting of block devices
+### KF.40: Race-free mounting of block devices
 
 Introduce a new struct to `fsconfig()` as an alternative to the
 `source` property. The struct contains at least a pointer to a path,
@@ -469,7 +489,7 @@ the one they want to mount.
 
 **Use-Case:** Race-free mounting of block devices.
 
-### Ability to reopen a `struct block_device`
+### KF.42: Ability to reopen a `struct block_device`
 
 Add ability to reopen a `struct block_device`. This would allow using
 `blkdev_get_by_path()`/`blkdev_get_{part,whole}()` to claim a device
@@ -481,7 +501,7 @@ Overall this has the effect that we're able to open devices early
 giving the user early errors when they set mount options rather than
 very late when the superblock is created.
 
-### Path-based ACL management in an LSM hook
+### KF.48: Path-based ACL management in an LSM hook
 
 The LSM module API should have the ability to do path-based (not
 just inode-based) ACL management.
@@ -491,7 +511,7 @@ systemd's `mntfsd` which allows unprivileged file system mounts in
 some cases, and which would like to restrict ACL handling based on
 the superblock involved.
 
-### Immutable layers for `overlayfs`
+### KF.49: Immutable layers for `overlayfs`
 
 `overlayfs` should permit *immutable* layers, i.e. layers whose
 non-directory inodes may not be overriden in an upper writable
@@ -504,7 +524,7 @@ local modifications. In such a scenario it would be useful to allow
 the user to change any configuration it likes, except of the files
 and other inodes shipped in the lower layers.
 
-### `ioctl()` API for `overlayfs`
+### KF.50: `ioctl()` API for `overlayfs`
 
 `overlayfs` should have an `ioctl()`-based API (or similar) for
 querying information of the backing file systems/block devices
@@ -521,7 +541,7 @@ does not work anymore. It would be great if there was an API to
 simply query `overlayfs` for the superblock information
 (i.e. `.st_dev`) of the backing layers.
 
-### Literal UUID specification for `overlayfs` via `uuid=`
+### KF.73: Literal UUID specification for `overlayfs` via `uuid=`
 
 `overlayfs`' `uuid=` mount option currently only accepts `off`,
 `null`, `auto` and `on`. With `on` a UUID is generated and persisted
@@ -541,7 +561,7 @@ resulting file system (for example derived from the image ID), so
 that it can be identified reliably across reboots, without having to
 make any of the layers writable for that.
 
-### Automatic growing of `btrfs` filesystems
+### KF.51: Automatic growing of `btrfs` filesystems
 
 An *auto-grow* feature in `btrfs` would be excellent.
 
@@ -565,7 +585,7 @@ since btrfs places files all over the backing store, and thus the
 shrinking will generate a lot of nonsensical IO that could be
 reduced if the file system was always kept minimal in size anyway.
 
-### Add process by PIDFD to a cgroup
+### KF.52: Add process by PIDFD to a cgroup
 
 At the moment the canonical way to add a process to a cgroup is by
 echoing its PID into the `cgroup.procs` attribute in the target
@@ -583,7 +603,7 @@ in case the process dies and its PID is quickly recycled. (This
 assumes systemd can acquire a pidfd of the foreign process without
 races, for example via `SCM_PIDFD` and `SO_PEERPIDFD` or similar.)
 
-### Open thread-group leader via `pidfd_open()`
+### KF.56: Open thread-group leader via `pidfd_open()`
 
 Extend `pidfd_open()` to allow opening the thread-group leader based on the
 PID of an individual thread. Currently we do support:
@@ -596,7 +616,7 @@ Add an option to go from individual thread to thread-group leader.
 **Use-Case:** Allow for a race free way to go from individual thread
 to thread-group leader pidfd.
 
-### Useful handling of LSM denials on SCM_RIGHTS
+### KF.58: Useful handling of LSM denials on SCM_RIGHTS
 
 Right now if some LSM such as SELinux denies an `AF_UNIX` socket peer
 to receive an `SCM_RIGHTS` fd the `SCM_RIGHTS` fd array will be cut
@@ -631,7 +651,7 @@ speaking the 2nd idea makes the 1st idea half-way redundant.
 so on) needs this, so that it can reasonably handle SELinux AVC errors
 on received messages.
 
-### Reasonable EOF on SOCK_SEQPACKET
+### KF.59: Reasonable EOF on SOCK_SEQPACKET
 
 Zero size datagrams cannot be distinguished from EOF on
 `SOCK_SEQPACKET`. Both will cause `recvmsg()` to return zero.
@@ -643,7 +663,7 @@ code returned rather than a 0.
 **Use-Case:** Any code that wants to use `SOCK_SEQPACKET` and cannot
 effort disallowing zero sized datagrams from their protocol.
 
-### Reasonable Handling of SELinux dropping SCM_RIGHTS fds
+### KF.60: Reasonable Handling of SELinux dropping SCM_RIGHTS fds
 
 Currently, if SELinux refuses to let some file descriptor through, it
 will just drop them from the `SCM_RIGHTS` array. That's a terrible
@@ -657,7 +677,7 @@ tells userspace that there was an fd, but it was not allowed through.
 
 **Use-Case:** Any code that wants to use `SCM_RIGHTS` properly.
 
-### Exit process with a signal regardless of signal handler disposition
+### KF.69: Exit process with a signal regardless of signal handler disposition
 
 A race-free implementation of `abort` is difficult because it may
 become necessary to change the `SIGABRT` signal handler disposition to
@@ -673,7 +693,7 @@ call could help here, too.
 
 **Use-Case:** Any application that wants to terminate with a signal.
 
-### Kernel log timestamps userspace can relate to a clock it can read
+### KF.70: Kernel log timestamps userspace can relate to a clock it can read
 
 The timestamps attached to kernel log records (as exposed via
 `/dev/kmsg`) are taken from the kernel-internal `local_clock()`. This
@@ -704,7 +724,7 @@ Similarly, `dmesg -T` attempts to convert kernel log timestamps into
 wallclock time, which produces misleading results when the clocks
 drift apart.
 
-### Per-socket datagram queue length for `AF_UNIX`/`SOCK_DGRAM` sockets
+### KF.71: Per-socket datagram queue length for `AF_UNIX`/`SOCK_DGRAM` sockets
 
 The maximum number of datagrams that may be queued on an `AF_UNIX`
 datagram socket (`sk_max_ack_backlog`) is currently copied from the
@@ -738,7 +758,7 @@ queue length of journald's input sockets substantially, without
 having to globally modify the sysctl. See:
 https://github.com/systemd/systemd/issues/45144
 
-### Guarantee `CLOCK_BOOTTIME` >= `CLOCK_MONOTONIC`
+### KF.72: Guarantee `CLOCK_BOOTTIME` >= `CLOCK_MONOTONIC`
 
 `CLOCK_BOOTTIME` is `CLOCK_MONOTONIC` plus the time the system spent
 suspended, hence on the host `CLOCK_BOOTTIME` >= `CLOCK_MONOTONIC`
@@ -768,7 +788,7 @@ case where it is violated, which would otherwise result in negative
 
 ## Finished Items
 
-### Namespace ioctl to translate a PID between PID namespaces
+### KF.57: Namespace ioctl to translate a PID between PID namespaces
 
 [x] Namespace ioctl to translate a PID between PID namespaces
 
@@ -778,7 +798,7 @@ case where it is violated, which would otherwise result in negative
 a PID namespace corresponds to in the caller's PID namespace. For example, to
 figure out what the PID of PID 1 inside of a given PID namespace is.
 
-### API to determine the parent process ID of a pidfd
+### KF.46: API to determine the parent process ID of a pidfd
 
 [x] API to determine the parent process ID of a pidfd
 
@@ -799,7 +819,7 @@ we could easily determine whether it is worth waiting for
 `SIGCHLD`/`waitid()` on them or whether waiting for `POLLIN` on
 them is the only way to get exit notification.
 
-### Set `comm` field before `exec()`
+### KF.47: Set `comm` field before `exec()`
 
 [x] Set `comm` field before `exec()`
 
@@ -828,7 +848,7 @@ to safely and race-freely invoke processes, but the fact that `comm`
 is useless after invoking a process that way makes the call
 unfortunately hard to use for systemd.
 
-### Make statx() on a pidfd return additional info
+### KF.43: Make statx() on a pidfd return additional info
 
 Make statx() on a pidfd return additional recognizable identifiers in
 `.stx_btime`.
@@ -849,7 +869,7 @@ because of PID recycling. By being able to use the `.stx_btime`
 and/or `.stx_ino` fields instead would be perfect to safely
 identify, track and compare process even after they ceased to exist.
 
-### Allow creating idmapped mounts from idmapped mounts
+### KF.26: Allow creating idmapped mounts from idmapped mounts
 
 [x] Allow creating idmapped mounts from idmapped mounts
 
@@ -883,7 +903,7 @@ ownership. Then they can create a new detached mount without any prior
 mount properties via OPEN_TREE_CLEAR and then attach the idmapping to this
 mount.
 
-### Require a user namespace to have an idmapping when attached
+### KF.27: Require a user namespace to have an idmapping when attached
 
 [x] Require a user namespace to have an idmapping when attached
 
@@ -894,7 +914,7 @@ have an idmapping written.
 
 **Use-Case:** Tighten the semantics.
 
-### Mount notifications without rescanning of `/proc/self/mountinfo`
+### KF.15: Mount notifications without rescanning of `/proc/self/mountinfo`
 
 [x] Mount notifications without rescanning of `/proc/self/mountinfo`
 
@@ -914,7 +934,7 @@ mounts might not be noticed.
 **Use-Case:** `systemd` tracks the mount table to integrate the mounts
 into it own dependency management.
 
-### Mount a subdirectory instead of the top-level directory
+### KF.2: Mount a subdirectory instead of the top-level directory
 
 [x] Mount a subdirectory instead of the top-level directory
 
@@ -940,7 +960,7 @@ root directory of the per-user LUKS volume's file system!), and in
 order to implement this invisibly from the host side requires a
 complex mount namespace exercise.
 
-### Unmounting of obstructed mounts
+### KF.1: Unmounting of obstructed mounts
 
 [x] ability to unmount obstructed mounts. (this means: you have a stack
 of mounts on the very same inode, and you want to remove a mount in
@@ -957,7 +977,7 @@ of the image is mounted. then a new version is mounted over the
 existing mount point, and then the lower mount point is
 removed. One such software would be `systemd-sysext`.
 
-### `SCM_PIDFD` auxiliary socket message
+### KF.4: `SCM_PIDFD` auxiliary socket message
 
 [x] `SCM_PIDFD` or similar auxiliary socket message, that is a modern
 version of the `SCM_CREDS` message's `.pid` field, and provides a
@@ -970,7 +990,7 @@ reference clients this way without fearing PID
 recycling. `systemd-journald` can acquire peer metadata this way in
 a less racy fashion, in particular safe against PID recycling.
 
-### Take `IP_UNICAST_IF` into account for routing decisions
+### KF.7: Take `IP_UNICAST_IF` into account for routing decisions
 
 [x] `IP_UNICAST_IF` should be taken into account for routing decisions
 at UDP `connect()` time (currently it isn't, only `SO_BINDTOINDEX`
@@ -989,7 +1009,7 @@ privileges. `IP_UNICAST_IF` fulfills this role fine for TCP, but
 for UDP it is not taken into account for the `connect()` routing
 decision.
 
-### A system call to query information about a mount
+### KF.23: A system call to query information about a mount
 
 [x] Implement a mount-specific companion to `statx()` that puts at least the
 following information into `struct mount_info`:
@@ -1018,7 +1038,7 @@ I think is misplaced in a mountinfo system call including:
 mount information constantly. This is currently costly and brittel because
 they have to go and parse `/proc/<pid>/mountinfo`.
 
-### Security hook for `create_user_ns()`.
+### KF.30: Security hook for `create_user_ns()`.
 
 [x] (kAPI) Add security hook to `create_user_ns()`.
 
@@ -1026,7 +1046,7 @@ they have to go and parse `/proc/<pid>/mountinfo`.
 
 **Use-Case:** Allow LSMs to monitor user namespace creation.
 
-### Idmapped mounts for tmpfs
+### KF.37: Idmapped mounts for tmpfs
 
 [x] Support idmapped mounts for tmpfs
 
@@ -1049,7 +1069,7 @@ layers in `overlayfs` and care needs to be taken that this remains safe if
 idmapped mounts of `tmpfs` instances mounted in user namespaces are
 supported.
 
-### Additional identifiers for pidfds in `statx()`
+### KF.44: Additional identifiers for pidfds in `statx()`
 
 [x] Make `statx()` on a pidfd return additional recognizable identifiers
 in `.stx_ino`.
@@ -1060,7 +1080,7 @@ It would be fantastic if issuing statx() on any pidfd would return some
 reasonably stable 64bit identifier for the process in `.stx_ino`. This would
 be perfect to identify processes pinned by a pidfd, and compare them.
 
-### Namespace `binfmt_misc` filesystem
+### KF.54: Namespace `binfmt_misc` filesystem
 
 [x] Make the `binfmt_misc` filesystem namespaced.
 
@@ -1069,7 +1089,7 @@ be perfect to identify processes pinned by a pidfd, and compare them.
 **Use-Case:** Allow containers and sandboxes to register their own binfmt
 handlers.
 
-### Support idmapped mounts for `overlayfs`
+### KF.55: Support idmapped mounts for `overlayfs`
 
 [x] Support idmapped mounts for `overlayfs`
 
@@ -1077,7 +1097,7 @@ handlers.
 
 **Use-Case:** Allow containers to use `overlayfs` with idmapped mounts.
 
-### Disabling reception of `SCM_RIGHTS` for `AF_UNIX` sockets
+### KF.11: Disabling reception of `SCM_RIGHTS` for `AF_UNIX` sockets
 
 [x] Ability to turn off `SCM_RIGHTS` reception for `AF_UNIX`
 sockets.
@@ -1123,7 +1143,7 @@ other metadata). Example: logging daemons that want to collect
 timestamp or `SCM_CREDS` auxiliary data, or the D-Bus message
 broker and suchlike.
 
-### A reliable way to check for PID namespacing
+### KF.13: A reliable way to check for PID namespacing
 
 [x] A reliable (non-heuristic) way to detect from userspace if the
 current process is running in a PID namespace that is not the main
@@ -1144,7 +1164,7 @@ applicable if such a check could be done generically. It would
 probably suffice to provide an `ioctl()` call on the `pidns` file
 descriptor that reveals this kind of information in some form.
 
-### Ability to only open regular files
+### KF.6: Ability to only open regular files
 
 [x] `OPENAT2_REGULAR` (inspired by the existing `O_DIRECTORY` flag for
 `open()`), which opens a file only if it is of type `S_IFREG`.
@@ -1161,7 +1181,7 @@ disk I/O. Consider implementation of a naive web browser which is
 pointed to `file://dev/zero`, not expecting an endless amount of
 data to read.
 
-### Ability to put user xattrs on `S_IFSOCK` socket entrypoint inodes in the file system
+### KF.53: Ability to put user xattrs on `S_IFSOCK` socket entrypoint inodes in the file system
 
 [x] Currently, the kernel only allows extended attributes in the
 `user.*` namespace to be attached to directory and regular file
@@ -1196,7 +1216,7 @@ which protocols they support on them. For example D-Bus sockets
 could carry `user.dbus` set to `1`, and Varlink sockets
 `user.varlink` set to `1` and so on.
 
-### Create empty mount namespaces via `unshare(UNSHARE_EMPTY_MNTNS)` and `clone3(CLONE_EMPTY_MNTNS)`
+### KF.65: Create empty mount namespaces via `unshare(UNSHARE_EMPTY_MNTNS)` and `clone3(CLONE_EMPTY_MNTNS)`
 
 [x] Now that we have support for `nullfs` it is trivial to allow the
 creation of completely empty mount namespaces, i.e., mount namespaces
@@ -1208,7 +1228,7 @@ that only have the `nullfs` mount located at it's root.
 namespaces. It also allows the caller to avoid copying its current mount
 table which is useless in the majority of container workload cases.
 
-### Create mount namespace with custom rootfs via `open_tree()` and `fsmount()`
+### KF.63: Create mount namespace with custom rootfs via `open_tree()` and `fsmount()`
 
 [x] Add `OPEN_TREE_NAMESPACE` flag to `open_tree()` and `FSMOUNT_NAMESPACE` flag
 to `fsmount()` that create a new mount namespace with the specified mount tree
@@ -1242,7 +1262,7 @@ This creates a mount namespace where "wootwoot" has become the rootfs. The
 caller can `setns()` into this new mount namespace and assemble additional
 mounts without copying and destroying the entire parent mount table.
 
-### Add immutable rootfs (`nullfs`)
+### KF.66: Add immutable rootfs (`nullfs`)
 
 [x] Currently `pivot_root()` doesn't work on the real rootfs because it
 cannot be unmounted. Userspace has to do a recursive removal of the
@@ -1272,7 +1292,7 @@ work directly on the real rootfs. Removes the need for traditional
 `switch_root` workarounds. In the future this also allows us to create
 completely empty mount namespaces without risking to leak anything.
 
-### Allow `MOVE_MOUNT_BENEATH` on the rootfs
+### KF.67: Allow `MOVE_MOUNT_BENEATH` on the rootfs
 
 [x] Allow `MOVE_MOUNT_BENEATH` to target the caller's rootfs, enabling
 root-switching without `pivot_root(2)`. The traditional approach to
@@ -1314,7 +1334,7 @@ can reshuffle an inherited mount table safely. `MOVE_MOUNT_BENEATH` on the
 rootfs makes it possible to switch out the rootfs without the costly
 `pivot_root(2)` and without cross-namespace vulnerabilities.
 
-### Query mount information via file descriptor with `statmount()`
+### KF.62: Query mount information via file descriptor with `statmount()`
 
 [x] Extend `struct mnt_id_req` to accept a file descriptor and introduce
 `STATMOUNT_BY_FD` flag. When a valid fd is provided and `STATMOUNT_BY_FD`
@@ -1332,7 +1352,7 @@ namespace, so `STATMOUNT_MNT_POINT` and `STATMOUNT_MNT_NS_ID` are unset in
 needing the mount ID, which is particularly useful for detached or unmounted
 mounts.
 
-### Specification of a keyring for dm-verity volume verification
+### KF.45: Specification of a keyring for dm-verity volume verification
 
 [x] When activating a dm-verity volume allow specifying keyring to
 validate root hash signature against.
