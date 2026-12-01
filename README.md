@@ -692,6 +692,26 @@ does not work anymore. It would be great if there was an API to
 simply query `overlayfs` for the superblock information
 (i.e. `.st_dev`) of the backing layers.
 
+### Literal UUID specification for `overlayfs` via `uuid=`
+
+`overlayfs`' `uuid=` mount option currently only accepts `off`,
+`null`, `auto` and `on`. With `on` a UUID is generated and persisted
+in an xattr on the upper layer, i.e. the only way to get a stable
+UUID requires modifying one of the layers, and the UUID cannot be
+chosen by the caller.
+
+Idea how to improve things: allow `uuid=` to optionally take a literal
+UUID (e.g. `uuid=0b9c5bfa-3f0e-4c8a-9a1f-1c4a8a7e2d55`), which is then
+used as the superblock UUID as-is, without needing to store anything
+in any of the layers.
+
+**Usecase:** Image-based systems and container managers that assemble
+`overlayfs` mounts from read-only layers (or with a volatile/`tmpfs`
+upper layer) would like to assign a stable, deterministic UUID to the
+resulting file system (for example derived from the image ID), so
+that it can be identified reliably across reboots, without having to
+make any of the layers writable for that.
+
 ### Automatic growing of `btrfs` filesystems
 
 An *auto-grow* feature in `btrfs` would be excellent.
